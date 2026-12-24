@@ -1,0 +1,54 @@
+# staging's shop: web, worker, beat, the migration Job and the HTTPRoute. Replaces `make app ENV=staging`.
+# Root wave 1: only after setu-data-staging (wave 0) is Healthy, so the database exists before the migration runs.
+#
+# Inside this app the chart's own sync waves set the order (Phase 15, Setu chart):
+#   wave 0  SealedSecret -> setu-secrets, Services, HTTPRoute   (ConfigMap before that, as a PreSync hook)
+#   wave 1  migration Job (must succeed)
+#   wave 2  web, worker, beat (rolling update)
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: setu-staging
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  project: default
+  sources:
+    - repoURL: https://github.com/JunayedKader/Setu.git
+      # The chart's commit. CI moves it together with image.tag below after every merge to main.
+      targetRevision: eb45d20d74e75f804b955ee7307e954d8ee3e3d2
+      path: deploy/helm/setu
+      helm:
+        releaseName: setu
+        valueFiles:
+          - values-staging.yaml
+        # What differs per deploy lives HERE, not in the Setu repo (decision D4):
+        valuesObject:
+          image:
+            # The image CI built from main (commit 9f6b33d, the Phase 14 merge). Until Phase 15 merges, the chart
+            # (a branch commit, no image of its own) and the image come from different commits.
+            tag: 9f6b33d553cfb9ab346c18bf183bd05047450510
+          # sslip.io name with this server's public IP. New server IP = change it here (and in the gateway
+          # certificate, platform/cert-manager/gateway-certificate.yaml).
+          host: staging-35-171-228-67.sslip.io
+          secrets:
+            create: false # setu-secrets comes from the SealedSecret below
+    - repoURL: https://github.com/JunayedKader/setu-gitops.git
+      targetRevision: main
+      path: envs/staging/sealed
+      directory:
+        include: setu-secrets.yaml
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: staging
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    retry:
+      limit: 5
+      backoff:
+        duration: 15s
+        factor: 2
+        maxDuration: 3m

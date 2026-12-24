@@ -1,10 +1,12 @@
 # platform: the cluster-wide settings WE write (not third-party charts): the folder platform/ in this repo, plain
-# Kubernetes YAML. For now: our local certificate authority and the gateway's HTTPS certificate.
+# Kubernetes YAML: the staging/prod namespaces, our local certificate authority and the gateway's HTTPS certificate.
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
   name: platform
   namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1" # with the other platform apps; its retry waits for cert-manager's CRDs
 spec:
   project: default
   source:

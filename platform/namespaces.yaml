@@ -1,0 +1,23 @@
+# The two environments' namespaces, with the label later phases select on (NetworkPolicies, Phase 17).
+# Moved here from Setu's deploy/k8s/namespaces.yaml (`make platform`): Argo CD owns them now.
+#
+# Delete=false,Prune=false: deleting a namespace deletes EVERYTHING in it, databases included. So Argo CD never
+# deletes these, even if this file is removed or the platform Application is deleted. Removing an environment
+# must be a deliberate `kubectl delete namespace`.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: staging
+  labels:
+    setu.io/environment: staging
+  annotations:
+    argocd.argoproj.io/sync-options: Delete=false,Prune=false
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: prod
+  labels:
+    setu.io/environment: prod
+  annotations:
+    argocd.argoproj.io/sync-options: Delete=false,Prune=false
