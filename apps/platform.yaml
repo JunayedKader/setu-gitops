@@ -1,0 +1,34 @@
+# platform: the cluster-wide settings WE write (not third-party charts): the folder platform/ in this repo, plain
+# Kubernetes YAML. For now: our local certificate authority and the gateway's HTTPS certificate.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: platform
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/JunayedKader/setu-gitops.git
+    targetRevision: main
+    path: platform
+    directory:
+      recurse: true # include sub-folders (platform/cert-manager/, later more)
+  destination:
+    server: https://kubernetes.default.svc
+    # Every object in platform/ names its own namespace (or is cluster-wide); this is only the fallback.
+    namespace: kube-system
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      # Our files use cert-manager's object types (ClusterIssuer, Certificate). On a fresh cluster the
+      # cert-manager app may not have installed those types yet: without this option Argo CD's dry run refuses
+      # the whole sync; with it, it skips the check and the retry below applies them once the types exist.
+      - SkipDryRunOnMissingResource=true
+    retry:
+      limit: 10 # try again up to 10 times...
+      backoff:
+        duration: 10s # ...waiting 10 s, then 20 s, 40 s, ... (capped at 3 min)
+        factor: 2
+        maxDuration: 3m

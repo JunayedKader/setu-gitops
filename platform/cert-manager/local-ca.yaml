@@ -1,0 +1,54 @@
+# Our own small certificate authority (CA), in three steps. cert-manager does the actual crypto.
+#
+#   1. ClusterIssuer "selfsigned"     signs a certificate with that certificate's own key (no authority above it)
+#   2. Certificate  "setu-local-ca"   our ROOT CA, made by issuer 1. Its key + certificate land in a Secret.
+#   3. ClusterIssuer "setu-local-ca"  signs certificates using the root CA from step 2.
+#
+# The shop's certificate (gateway-certificate.yaml) is signed by issuer 3. The owner imports the root CA's
+# certificate (NOT its key) into Windows once; from then on the browser trusts everything issuer 3 signs.
+#
+# Argo CD sync waves set the order: lower waves first, and Argo CD waits for each wave to be healthy before the
+# next. Issuer 3 needs the Secret from step 2, so it's one wave later.
+#
+# Note: the CA's private key lives only in this cluster (Secret cert-manager/setu-local-ca). A NEW server makes a
+# NEW CA, and the owner imports the new one. (Alternative not taken: backing up the CA key like the Sealed Secrets
+# key: worth it for a long-lived CA, not for a lab CA that costs 2 minutes to re-import.)
+---
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer # "Cluster": usable from any namespace (an Issuer works only in its own namespace)
+metadata:
+  name: selfsigned
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+spec:
+  selfSigned: {}
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: setu-local-ca
+  # A ClusterIssuer of type CA reads its Secret from cert-manager's own namespace, so the root CA lives here.
+  namespace: cert-manager
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+spec:
+  isCA: true # this certificate may sign other certificates (that's what makes it a CA)
+  commonName: Setu Local CA # the name Windows shows in its certificate list
+  secretName: setu-local-ca
+  duration: 43800h # 5 years: a CA outlives the certificates it signs
+  privateKey:
+    algorithm: ECDSA # smaller and faster than RSA at the same strength
+    size: 256
+  issuerRef:
+    kind: ClusterIssuer
+    name: selfsigned
+---
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: setu-local-ca
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  ca:
+    secretName: setu-local-ca # the root CA from the Certificate above

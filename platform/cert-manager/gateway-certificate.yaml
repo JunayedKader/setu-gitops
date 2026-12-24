@@ -1,0 +1,30 @@
+# The HTTPS certificate of the shared Gateway (Traefik), signed by our local CA. Replaces the Phase 14 openssl
+# certificate that Ansible made by hand. cert-manager renews it by itself before it expires.
+#
+# The Gateway's HTTPS listener reads Secret kube-system/setu-gateway-cert (Ansible role `gateway` in Setu), so
+# the Certificate lives in kube-system too.
+#
+# The names contain the server's public IP (sslip.io answers DNS with the IP written in the name). New server
+# IP = edit both names here, one commit. (Alternative not taken: `*.sslip.io`: sslip.io is a shared domain,
+# and browsers may refuse a wildcard that broad.)
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: setu-gateway-cert
+  namespace: kube-system
+  annotations:
+    argocd.argoproj.io/sync-wave: "2" # after the CA issuer (wave 1) is ready
+spec:
+  secretName: setu-gateway-cert
+  dnsNames: # browsers check only this list (subjectAltName), not the common name
+    - staging-35-171-228-67.sslip.io
+    - prod-35-171-228-67.sslip.io
+  duration: 2160h # 90 days, like Let's Encrypt: short-lived certificates limit the damage of a leaked key
+  renewBefore: 720h # renew 30 days before the end
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+    rotationPolicy: Always # a renewal makes a NEW key, not just a new signature on the old one
+  issuerRef:
+    kind: ClusterIssuer
+    name: setu-local-ca
