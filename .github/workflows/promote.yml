@@ -62,7 +62,9 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git commit -am "deploy(prod): setu ${SHA::7}" -m "Promoted from staging. Previous prod version: ${OLD}."
-          git push -u origin "promote/prod-${SHA::7}"
+          # --force: an earlier run may have left this branch behind (e.g. it failed while opening the PR). Only this
+          # workflow writes promote/ branches, so replacing it is safe and running the workflow twice just works.
+          git push --force origin "promote/prod-${SHA::7}"
 
       - name: Open the pull request (a person reviews and merges it)
         if: env.SKIP != '1'
@@ -84,4 +86,6 @@ jobs:
           Rollback = revert this PR's merge.
           EOF
           )
+          open=$(gh pr list --head "promote/prod-${SHA::7}" --state open --json url --jq ".[].url")
+          if [ -n "$open" ]; then echo "A promotion PR is already open: $open"; exit 0; fi
           gh pr create --base main --head "promote/prod-${SHA::7}" --title "deploy(prod): setu ${SHA::7}" --body "$body"
