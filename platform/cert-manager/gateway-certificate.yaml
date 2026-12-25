@@ -17,8 +17,8 @@ metadata:
 spec:
   secretName: setu-gateway-cert
   dnsNames: # browsers check only this list (subjectAltName), not the common name
-    - staging-35-171-228-67.sslip.io
-    - prod-35-171-228-67.sslip.io
+    - staging-3-228-14-193.sslip.io
+    - prod-3-228-14-193.sslip.io
   duration: 2160h # 90 days, like Let's Encrypt: short-lived certificates limit the damage of a leaked key
   renewBefore: 720h # renew 30 days before the end
   privateKey:
