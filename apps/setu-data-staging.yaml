@@ -18,7 +18,7 @@ spec:
     - repoURL: https://github.com/JunayedKader/Setu.git
       # A commit SHA, never a branch: the chart can't change under a running environment without a commit HERE.
       # CI moves it (with the image tag in setu-staging.yaml) after every merge to main.
-      targetRevision: eb45d20d74e75f804b955ee7307e954d8ee3e3d2
+      targetRevision: 0395a599efd06acb4f93119f0da26e989e540f7f
       path: deploy/helm/setu-data
       helm:
         releaseName: setu-data # same as Phase 14's `helm install setu-data`: same labels

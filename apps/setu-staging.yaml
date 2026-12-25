@@ -17,7 +17,7 @@ spec:
   sources:
     - repoURL: https://github.com/JunayedKader/Setu.git
       # The chart's commit. CI moves it together with image.tag below after every merge to main.
-      targetRevision: eb45d20d74e75f804b955ee7307e954d8ee3e3d2
+      targetRevision: 0395a599efd06acb4f93119f0da26e989e540f7f
       path: deploy/helm/setu
       helm:
         releaseName: setu
