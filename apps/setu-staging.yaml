@@ -32,7 +32,7 @@ spec:
             tag: 9f6b33d553cfb9ab346c18bf183bd05047450510
           # sslip.io name with this server's public IP. New server IP = change it here (and in the gateway
           # certificate, platform/cert-manager/gateway-certificate.yaml).
-          host: staging-3-228-14-193.sslip.io
+          host: staging-13-222-143-63.sslip.io
           secrets:
             create: false # setu-secrets comes from the SealedSecret below
     - repoURL: https://github.com/JunayedKader/setu-gitops.git
