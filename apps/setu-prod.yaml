@@ -21,7 +21,7 @@ spec:
   sources:
     - repoURL: https://github.com/JunayedKader/Setu.git
       # The chart's commit; moves together with image.tag below, only by a promotion PR.
-      targetRevision: 0395a599efd06acb4f93119f0da26e989e540f7f
+      targetRevision: 34da1f106d90c808cb8a6d9494ad2ce42ed7b8b0
       path: deploy/helm/setu
       helm:
         releaseName: setu
@@ -31,7 +31,7 @@ spec:
           image:
             # Same image as staging (copied by promotion, never built for prod). Keep this line's layout: the
             # promote workflow finds it by its indentation.
-            tag: 9f6b33d553cfb9ab346c18bf183bd05047450510
+            tag: 34da1f106d90c808cb8a6d9494ad2ce42ed7b8b0
           host: prod-13-222-143-63.sslip.io
           secrets:
             create: false # setu-secrets comes from prod's SealedSecret below
