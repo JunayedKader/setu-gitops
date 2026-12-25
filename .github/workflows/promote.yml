@@ -1,0 +1,87 @@
+# Promote staging to prod (Phase 15).
+#
+# Staging updates by itself after every merge to Setu's main (Setu CI job `gitops`). Prod updates only through THIS:
+# a person clicks "Run workflow" (Actions → Promote staging to prod), the workflow copies staging's version (one
+# commit SHA: chart and image) into prod's two apps on a new branch, and opens a PULL REQUEST. Nothing changes in
+# prod until a person reviews and merges that PR; Argo CD then deploys it (migration, pods, smoke test).
+#
+# Why copy staging's SHA instead of building anything: prod must run the exact image (same bytes) that already ran
+# on staging. The PR is the approval gate: it shows old → new, and the merge records who promoted what and when.
+# Rolling prod back = reverting that PR's merge.
+#
+# Needs (setu-gitops → Settings → Actions → General): "Read and write permissions" and "Allow GitHub Actions to create
+# and approve pull requests". The workflow only CREATES the PR; it never approves or merges it.
+name: Promote staging to prod
+
+on:
+  workflow_dispatch: # only by hand: promotion is a decision, not an automatic event
+
+permissions:
+  contents: write # push the promote/... branch
+  pull-requests: write # open the PR
+
+# One promotion at a time.
+concurrency:
+  group: promote-prod
+  cancel-in-progress: false
+
+jobs:
+  promote:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Read staging's version (and refuse a half-deployed one)
+        run: |
+          set -euo pipefail
+          sha=$(grep -oE 'targetRevision: [0-9a-f]{40}' apps/setu-staging.yaml | head -1 | cut -d' ' -f2)
+          tag=$(grep -E '^            tag: [0-9a-f]{40}' apps/setu-staging.yaml | awk '{print $2}')
+          # CI always moves chart and image together. If they differ, staging wasn't deployed by CI (a hand edit):
+          # promote only a version that went through the whole pipeline.
+          if [ "$sha" != "$tag" ]; then
+            echo "::error::Staging's chart (${sha::7}) and image (${tag::7}) differ: not a CI-deployed version. Nothing to promote."
+            exit 1
+          fi
+          old=$(grep -oE 'targetRevision: [0-9a-f]{40}' apps/setu-prod.yaml | head -1 | cut -d' ' -f2)
+          if [ "$old" = "$sha" ]; then
+            echo "Prod already runs ${sha::7}."; echo "SKIP=1" >> "$GITHUB_ENV"; exit 0
+          fi
+          { echo "SHA=$sha"; echo "OLD=$old"; } >> "$GITHUB_ENV"
+
+      - name: Write it into prod's apps on a new branch
+        if: env.SKIP != '1'
+        run: |
+          set -euo pipefail
+          git switch -c "promote/prod-${SHA::7}"
+          sed -i -E "s/(targetRevision: )[0-9a-f]{40}/\1${SHA}/" apps/setu-prod.yaml apps/setu-data-prod.yaml
+          sed -i -E "s/^(            tag: )[0-9a-f]{40}/\1${SHA}/" apps/setu-prod.yaml
+          # Exactly the expected lines changed: chart + image in the app, chart in the data app.
+          test "$(grep -c "$SHA" apps/setu-prod.yaml)" -eq 2
+          test "$(grep -c "$SHA" apps/setu-data-prod.yaml)" -eq 1
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -am "deploy(prod): setu ${SHA::7}" -m "Promoted from staging. Previous prod version: ${OLD}."
+          git push -u origin "promote/prod-${SHA::7}"
+
+      - name: Open the pull request (a person reviews and merges it)
+        if: env.SKIP != '1'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SERVER: ${{ github.server_url }}
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          set -euo pipefail
+          body=$(cat <<EOF
+          Promote the version staging runs to prod.
+
+          - **Prod now:** \`${OLD::7}\`
+          - **Prod after merge:** \`${SHA::7}\` (chart and image from the same Setu commit)
+          - **What changed in Setu:** ${SERVER}/${OWNER}/Setu/compare/${OLD}...${SHA}
+
+          Before merging, check in Argo CD (\`make argocd-ui\`): \`setu-staging\` is Synced + Healthy and its last
+          sync **Succeeded** (that includes the smoke test). Merging = Argo CD deploys this to prod within ~3 min.
+          Rollback = revert this PR's merge.
+          EOF
+          )
+          gh pr create --base main --head "promote/prod-${SHA::7}" --title "deploy(prod): setu ${SHA::7}" --body "$body"
