@@ -1,0 +1,64 @@
+# prod's shop: web, worker, beat, the migration Job, the HTTPRoute and the smoke test. Replaces `make app ENV=prod`.
+# Root wave 1: only after setu-data-prod (wave 0) is Healthy, so the database exists before the migration runs.
+#
+# Prod NEVER changes by itself: CI only moves staging. The version below changes only through a promotion PR
+# (Actions → "Promote staging to prod", workflow .github/workflows/promote.yml), which copies staging's tested
+# version here; merging that PR is the deploy. Rollback = revert that PR's merge.
+#
+# Inside this app the chart's own sync waves set the order (same as staging):
+#   wave 0  SealedSecret -> setu-secrets, Services, HTTPRoute   (ConfigMap before that, as a PreSync hook)
+#   wave 1  migration Job (must succeed)
+#   wave 2  web, worker, beat (rolling update)   then PostSync: smoke test
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: setu-prod
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  project: default
+  sources:
+    - repoURL: https://github.com/JunayedKader/Setu.git
+      # The chart's commit; moves together with image.tag below, only by a promotion PR.
+      targetRevision: 0395a599efd06acb4f93119f0da26e989e540f7f
+      path: deploy/helm/setu
+      helm:
+        releaseName: setu
+        valueFiles:
+          - values-prod.yaml
+        valuesObject:
+          image:
+            # Same image as staging (copied by promotion, never built for prod). Keep this line's layout: the
+            # promote workflow finds it by its indentation.
+            tag: 9f6b33d553cfb9ab346c18bf183bd05047450510
+          host: prod-13-222-143-63.sslip.io
+          secrets:
+            create: false # setu-secrets comes from prod's SealedSecret below
+          # SLIM PROD (owner decision 2026-12-25: one t3.medium, ~750 MiB free with staging running).
+          # One web pod still upgrades without downtime: maxSurge 1 / maxUnavailable 0 starts the new pod and
+          # waits for it to be Ready before removing the old one. What 1 replica loses: no spare pod if the
+          # node or the pod fails, so a crash means a short outage. On a bigger node: back to 2.
+          web:
+            replicas: 1
+          # One task at a time instead of two: about half the worker's memory; prod's queue is tiny for now.
+          worker:
+            concurrency: 1
+    - repoURL: https://github.com/JunayedKader/setu-gitops.git
+      targetRevision: main
+      path: envs/prod/sealed
+      directory:
+        include: setu-secrets.yaml
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: prod
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    retry:
+      limit: 5
+      backoff:
+        duration: 15s
+        factor: 2
+        maxDuration: 3m

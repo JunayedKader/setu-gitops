@@ -1,0 +1,53 @@
+# prod's data services: Postgres (CloudNativePG), Redis, SeaweedFS and the backup CronJobs.
+# Replaces `make data ENV=prod`. Root wave 0: after the platform apps (wave -1), before the shop (wave 1).
+#
+# Two sources ("multi-source"):
+#   1. the RECIPE: the setu-data Helm chart from the Setu repo, at one fixed commit;
+#   2. the ORDER SLIP: prod's sealed S3 keys from this repo.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: setu-data-prod
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+  # No resources-finalizer: deleting this Application leaves the databases running (and their disks).
+spec:
+  project: default
+  sources:
+    - repoURL: https://github.com/JunayedKader/Setu.git
+      # A commit SHA, never a branch: the chart can't change under a running environment without a commit HERE.
+      # Moves only by a promotion PR (workflow promote.yml), with the image tag in setu-prod.yaml.
+      targetRevision: 0395a599efd06acb4f93119f0da26e989e540f7f
+      path: deploy/helm/setu-data
+      helm:
+        releaseName: setu-data # same as Phase 14's `helm install setu-data`: same labels
+        valueFiles:
+          - values-prod.yaml # relative to the chart folder
+        # The backup script is shared with Docker Compose (deploy/docker/backup/backup.sh), outside the chart.
+        # `make data` passed it with --set-file; fileParameters is Argo CD's equivalent (path relative to `path`).
+        fileParameters:
+          - name: backup.script
+            path: ../../docker/backup/backup.sh
+        valuesObject:
+          seaweedfs:
+            s3:
+              createSecret: false # setu-s3 comes from the SealedSecret below
+    - repoURL: https://github.com/JunayedKader/setu-gitops.git
+      targetRevision: main
+      path: envs/prod/sealed
+      directory:
+        include: setu-s3.yaml # only the data chart's secret; setu-secrets.yaml belongs to setu-prod
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: prod
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    retry:
+      limit: 5
+      backoff:
+        duration: 15s
+        factor: 2
+        maxDuration: 3m
