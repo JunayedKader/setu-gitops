@@ -1,14 +1,37 @@
 # setu-gitops
 
-What runs where for [Setu](https://github.com/JunayedKader/Setu). Argo CD, running in the k3s cluster, reads this
-repo and makes the cluster match it (GitOps). A commit here is a deploy; `git revert` is a rollback.
+What runs where for [Setu](https://github.com/JunayedKader/Setu), an e-commerce app on Kubernetes (k3s). Argo CD runs
+inside the cluster, reads this repo and makes the cluster match it (GitOps).
 
-- `apps/`: one Argo CD `Application` per file. The root Application (installed with Argo CD by `make argocd` in
-  the Setu repo) watches this folder, so adding a file installs an app and deleting it removes the app.
-- `platform/`: cluster-wide settings of our own (the local certificate authority and the gateway's certificate).
-- `envs/<env>/sealed/`: the secrets of each environment, as Sealed Secrets.
-- `sealed-secrets-cert.pem`: the cluster's PUBLIC sealing certificate. Anyone may use it to encrypt a secret for
-  this cluster; only the controller inside the cluster can decrypt.
+## How a new version gets here
 
-Nothing secret is stored here in plain text. Secrets are committed only as Sealed Secrets (made with `make seal
-ENV=<env>` in the Setu repo), and each one unlocks only under its own name and namespace.
+1. **Staging, automatic:** after a merge to `main`, Setu's CI builds the image and commits its version here.
+2. Argo CD deploys it: secrets, database migration, app, then a smoke test.
+3. **Production, by pull request:** the workflow **Promote staging to prod** opens a PR with staging's version.
+   Merging it deploys the same image to production.
+
+**Rollback:** `git revert` the deploy commit. Database migrations are not undone, so check those first.
+
+## What is in this repo
+
+| Path | Content |
+|---|---|
+| `apps/` | One Argo CD `Application` per file. A root Application watches this folder. |
+| `platform/` | Cluster settings: namespaces, the local certificate authority, the gateway's certificate |
+| `envs/<env>/sealed/` | Each environment's secrets, encrypted with Sealed Secrets |
+| `sealed-secrets-cert.pem` | The public certificate used to encrypt them |
+| `.github/workflows/promote.yml` | Opens the promotion PR |
+
+Adding a file to `apps/` installs an app. Deleting one only stops Argo CD from managing it: what it installed keeps
+running, so a database can't disappear by accident.
+
+## Secrets
+
+No secret is stored in plain text. Only the controller inside the cluster can decrypt them, and each one works only
+under its own name and namespace. They are made with `make seal ENV=<env>` in the Setu repo.
+
+## New server
+
+The hostnames contain the server's IP address. Change it in `apps/setu-staging.yaml`, `apps/setu-prod.yaml` and
+`platform/cert-manager/gateway-certificate.yaml`. The full steps are in Setu's
+[runbook](https://github.com/JunayedKader/Setu/blob/main/docs/runbook.md).
