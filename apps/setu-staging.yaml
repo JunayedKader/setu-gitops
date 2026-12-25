@@ -32,6 +32,8 @@ spec:
           # sslip.io name with this server's public IP. New server IP = change it here (and in the gateway
           # certificate, platform/cert-manager/gateway-certificate.yaml).
           host: staging-3-228-14-193.sslip.io
+          gateway:
+            listener: web # BROKEN ON PURPOSE (smoke test demo): the route on the HTTP listener, not HTTPS
           secrets:
             create: false # setu-secrets comes from the SealedSecret below
     - repoURL: https://github.com/JunayedKader/setu-gitops.git
