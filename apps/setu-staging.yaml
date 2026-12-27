@@ -35,6 +35,9 @@ spec:
           host: staging-13-222-143-63.sslip.io
           secrets:
             create: false # setu-secrets comes from the SealedSecret below
+          # Phase 16: ask Prometheus to visit the web pods. The type it needs comes from apps/prometheus-crds.yaml.
+          monitoring:
+            enabled: true
     - repoURL: https://github.com/JunayedKader/setu-gitops.git
       targetRevision: main
       path: envs/staging/sealed

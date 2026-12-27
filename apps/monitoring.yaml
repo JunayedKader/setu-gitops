@@ -1,0 +1,207 @@
+# Monitoring: Prometheus + Grafana (chart kube-prometheus-stack 96.10.0, operator v0.96.0).
+#
+# What is inside, each part with one job:
+#   Prometheus           visits every target about every 30 s, stores the numbers, answers questions about them
+#   Prometheus operator  reads ServiceMonitor objects and writes Prometheus's configuration from them
+#   Grafana              draws the charts; stores no metrics itself, it asks Prometheus
+#   node-exporter        one pod per server: CPU (steal too), memory, disk, network of the machine
+#   kube-state-metrics   the state of Kubernetes objects: restarts, pods not ready, replicas wanted vs running
+# Alertmanager (sends the alerts) is off until the alerts step of Phase 16.
+#
+# Everything except node-exporter runs on the second server (label setu.io/role=monitoring, taint setu.io/dedicated;
+# Setu: deploy/ansible/roles/k3s_agent). Without that server these pods stay Pending, on purpose: they don't fit next to
+# the shop.
+#
+# Root wave 2: LAST, after the shop. Nothing waits for monitoring.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: monitoring
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+spec:
+  project: default
+  source:
+    repoURL: https://prometheus-community.github.io/helm-charts
+    chart: kube-prometheus-stack
+    targetRevision: 96.10.0
+    helm:
+      valuesObject:
+        crds:
+          enabled: false # apps/prometheus-crds.yaml installs them, before the shop
+
+        prometheus:
+          prometheusSpec:
+            nodeSelector: &onMonitoringNode # "run me on a node with this label"
+              setu.io/role: monitoring
+            tolerations: &allowMonitoringNode # "that node's keep-out sign doesn't apply to me"
+              - key: setu.io/dedicated
+                value: monitoring
+                effect: NoSchedule
+            scrapeInterval: 30s
+            evaluationInterval: 30s
+            # Delete data older than 3 days, or earlier if it grows past 4 GB. The disk is small and the servers are
+            # rebuilt often anyway.
+            retention: 3d
+            retentionSize: 4GB
+            storageSpec:
+              volumeClaimTemplate:
+                spec:
+                  accessModes: [ReadWriteOnce]
+                  resources:
+                    requests:
+                      storage: 6Gi
+            # By default Prometheus only accepts ServiceMonitors that carry this chart's own label. `false` = accept
+            # them from every namespace and chart, so the shop's needs no special label.
+            serviceMonitorSelectorNilUsesHelmValues: false
+            podMonitorSelectorNilUsesHelmValues: false
+            ruleSelectorNilUsesHelmValues: false
+            probeSelectorNilUsesHelmValues: false
+            scrapeConfigSelectorNilUsesHelmValues: false
+            resources:
+              requests:
+                cpu: 100m
+                memory: 512Mi
+              limits:
+                memory: 1200Mi
+
+        prometheusOperator:
+          nodeSelector: *onMonitoringNode
+          tolerations: *allowMonitoringNode
+          # The webhook checks PrometheusRules when they are created. It needs a certificate and two helper Jobs; not
+          # worth it here, the operator also skips and logs a broken rule.
+          admissionWebhooks:
+            enabled: false
+          tls:
+            enabled: false # the certificate was only for the webhook
+          resources:
+            requests:
+              cpu: 10m
+              memory: 64Mi
+            limits:
+              memory: 192Mi
+
+        grafana:
+          nodeSelector: *onMonitoringNode
+          tolerations: *allowMonitoringNode
+          # The chart's default password is public knowledge. Ours is a SealedSecret (platform/monitoring/).
+          admin:
+            existingSecret: grafana-admin
+            userKey: admin-user
+            passwordKey: admin-password
+          defaultDashboardsTimezone: browser
+          # No disk: dashboards and data sources come from Git, so a new pod is complete again by itself. A dashboard
+          # made by clicking is lost with the pod: export it and commit it.
+          persistence:
+            enabled: false
+          testFramework:
+            enabled: false
+          grafana.ini:
+            analytics:
+              reporting_enabled: false
+              check_for_updates: false
+              check_for_plugin_updates: false
+          resources: # measured on a test cluster: 331 MiB when idle
+            requests:
+              cpu: 50m
+              memory: 320Mi
+            limits:
+              memory: 640Mi
+          # Sidecar = a helper container in the same pod. It finds ConfigMaps with the label grafana_dashboard in every
+          # namespace and hands them to Grafana.
+          sidecar:
+            resources:
+              requests:
+                cpu: 10m
+                memory: 80Mi
+              limits:
+                memory: 192Mi
+            datasources:
+              alertmanager:
+                enabled: false
+
+        kube-state-metrics:
+          nodeSelector: *onMonitoringNode
+          tolerations: *allowMonitoringNode
+          resources:
+            requests:
+              cpu: 10m
+              memory: 48Mi
+            limits:
+              memory: 160Mi
+
+        nodeExporter:
+          operatingSystems: # dashboards for systems we don't have
+            aix:
+              enabled: false
+            darwin:
+              enabled: false
+        # On BOTH servers: its default toleration accepts every node.
+        prometheus-node-exporter:
+          resources:
+            requests:
+              cpu: 10m
+              memory: 24Mi
+            limits:
+              memory: 64Mi
+
+        kubelet:
+          serviceMonitor:
+            cAdvisorInterval: 30s # the chart's 10 s would triple the work for the same charts
+            metricRelabelings:
+              # The chart's own rule, repeated because a list here replaces the default list.
+              - action: drop
+                sourceLabels: [__name__, le]
+                regex: (csi_operations|storage_operation_duration)_seconds_bucket;(0.25|2.5|15|25|120|600)(\.0)?
+              # k3s runs the whole control plane as ONE process, so the kubelet's page also lists the API server's
+              # numbers: thousands of series that we don't use.
+              - action: drop
+                sourceLabels: [__name__]
+                regex: (apiserver|etcd|workqueue)_.*
+
+        # In k3s these are not separate programs, so there is nothing to visit: they would show as "down" forever.
+        kubeControllerManager:
+          enabled: false
+        kubeScheduler:
+          enabled: false
+        kubeProxy:
+          enabled: false
+        kubeEtcd:
+          enabled: false
+        # It works in k3s, but it is by far the largest set of numbers, and our dashboards don't need it.
+        kubeApiServer:
+          enabled: false
+
+        alertmanager:
+          enabled: false
+
+        # The ready-made rules, minus those about parts that are switched off above.
+        defaultRules:
+          rules:
+            alertmanager: false
+            etcd: false
+            kubeApiserverAvailability: false
+            kubeApiserverBurnrate: false
+            kubeApiserverHistogram: false
+            kubeApiserverSlos: false
+            kubeControllerManager: false
+            kubeProxy: false
+            kubeSchedulerAlerting: false
+            kubeSchedulerRecording: false
+            windows: false
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: monitoring # created by platform/namespaces.yaml
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - ServerSideApply=true # some dashboards are too large for client-side apply
+    retry:
+      limit: 5
+      backoff:
+        duration: 15s
+        factor: 2
+        maxDuration: 3m

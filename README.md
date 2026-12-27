@@ -18,7 +18,7 @@ inside the cluster, reads this repo and makes the cluster match it (GitOps).
 |---|---|
 | `apps/` | One Argo CD `Application` per file. A root Application watches this folder. |
 | `paused/` | Apps that are switched off. Argo CD doesn't read this folder. |
-| `platform/` | Cluster settings: namespaces, the local certificate authority, the gateway's certificate |
+| `platform/` | Cluster settings: namespaces, the local certificate authority, the gateway's certificate, Grafana's sealed password |
 | `envs/<env>/sealed/` | Each environment's secrets, encrypted with Sealed Secrets |
 | `sealed-secrets-cert.pem` | The public certificate used to encrypt them |
 | `.github/workflows/promote.yml` | Opens the promotion PR |
