@@ -1,4 +1,5 @@
-# The two environments' namespaces, with the label later phases select on (NetworkPolicies, Phase 17).
+# The two environments' namespaces, with the label later phases select on (NetworkPolicies, Phase 17), and the
+# namespace of the monitoring tools (Phase 16).
 # Moved here from Setu's deploy/k8s/namespaces.yaml (`make platform`): Argo CD owns them now.
 #
 # Delete=false,Prune=false: deleting a namespace deletes EVERYTHING in it, databases included. So Argo CD never
@@ -19,5 +20,13 @@ metadata:
   name: prod
   labels:
     setu.io/environment: prod
+  annotations:
+    argocd.argoproj.io/sync-options: Delete=false,Prune=false
+---
+# Here and not made by apps/monitoring.yaml, because Grafana's sealed password (platform/monitoring/) needs it earlier.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: monitoring
   annotations:
     argocd.argoproj.io/sync-options: Delete=false,Prune=false

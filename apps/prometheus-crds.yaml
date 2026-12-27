@@ -1,0 +1,32 @@
+# The Prometheus operator's TYPES only (CRDs: ServiceMonitor, PrometheusRule, ...), chart 34.0.0 = operator v0.96.0.
+#
+# The problem it solves: the shop's chart contains a ServiceMonitor ("Prometheus, please visit my web pods"). A cluster
+# refuses an object whose type it doesn't know, so the types must exist before the shop is installed. They come alone,
+# first, and the monitoring tools come last (apps/monitoring.yaml): a broken monitoring stack can then never stop the
+# shop from deploying.
+# (Alternative not taken: let kube-prometheus-stack install its own types. The shop would have to wait until all of
+# monitoring is healthy.)
+#
+# Upgrade together with apps/monitoring.yaml: this chart's appVersion must equal that chart's appVersion.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: prometheus-crds
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1" # root app waves: -1 platform, 0 data, 1 shop, 2 monitoring
+spec:
+  project: default
+  source:
+    repoURL: https://prometheus-community.github.io/helm-charts
+    chart: prometheus-operator-crds
+    targetRevision: 34.0.0
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: monitoring # CRDs are cluster-wide; this is only the fallback
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - ServerSideApply=true # these CRDs are too large for client-side apply
