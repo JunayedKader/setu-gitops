@@ -1,0 +1,109 @@
+# Loki: stores the logs of every pod in one place (chart loki 22.7.0, Loki 3.7.11).
+#
+# The problem it solves: a pod's logs are deleted together with the pod, and with many pods you have to know where to
+# look. Alloy (apps/alloy.yaml) sends all logs here; Grafana searches them, next to the charts.
+#
+# How it stays small: it doesn't index the words, only a few labels (namespace, app, container). A search picks the labels
+# first, and Loki then reads only those logs.
+# (Alternative not taken: Elasticsearch, which indexes every word. Faster free-text search, but it alone needs more
+# memory than this whole server has.)
+#
+# Runs on the monitoring node, as ONE process (Monolithic). The chart can also split Loki into a dozen parts for large
+# sites; `replicas: 0` below switches those off.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: loki
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "2" # with the other monitoring tools, after the shop
+spec:
+  project: default
+  source:
+    repoURL: https://grafana-community.github.io/helm-charts # Loki's chart moved here from grafana.github.io
+    chart: loki
+    targetRevision: 22.7.0
+    helm:
+      valuesObject:
+        deploymentMode: Monolithic
+        loki:
+          auth_enabled: false # "auth" = several separate customers in one Loki. We are one.
+          commonConfig:
+            replication_factor: 1 # one copy of the logs: there is only one Loki
+          storage:
+            type: filesystem # the pod's own disk instead of S3
+          schemaConfig: # how the data is laid out on disk; never change an existing entry, only add a newer one
+            configs:
+              - from: "2024-04-01"
+                store: tsdb
+                object_store: filesystem
+                schema: v13
+                index:
+                  prefix: loki_index_
+                  period: 24h
+          limits_config:
+            retention_period: 72h # like Prometheus: 3 days
+            reject_old_samples_max_age: 72h
+            discover_service_name: [] # don't add a label of its own; ours are set in apps/alloy.yaml
+          compactor:
+            retention_enabled: true # without this, retention_period deletes nothing
+            delete_request_store: filesystem
+          querier:
+            max_concurrent: 2
+          tracing:
+            enabled: false
+          analytics:
+            reporting_enabled: false
+        singleBinary:
+          replicas: 1
+          nodeSelector: # "run me on the monitoring node"...
+            setu.io/role: monitoring
+          tolerations: # ...and "its keep-out sign doesn't apply to me" (see apps/monitoring.yaml)
+            - key: setu.io/dedicated
+              value: monitoring
+              effect: NoSchedule
+          persistence:
+            size: 5Gi
+          resources:
+            requests:
+              cpu: 50m
+              memory: 192Mi
+            limits:
+              memory: 640Mi
+          extraEnv:
+            - name: GOMEMLIMIT # tells Go to clean up before it reaches the limit, instead of being killed at it
+              value: 560MiB
+        # Parts for large sites.
+        backend: {replicas: 0}
+        read: {replicas: 0}
+        write: {replicas: 0}
+        ingester: {replicas: 0}
+        querier: {replicas: 0}
+        queryFrontend: {replicas: 0}
+        queryScheduler: {replicas: 0}
+        distributor: {replicas: 0}
+        compactor: {replicas: 0}
+        indexGateway: {replicas: 0}
+        bloomGateway: {replicas: 0}
+        chunksCache: {enabled: false} # two caches, several GB by default
+        resultsCache: {enabled: false}
+        gateway: {enabled: false} # an nginx in front; Alloy and Grafana talk to Loki directly
+        lokiCanary: {enabled: false} # a pod per server that tests Loki by writing and reading logs
+        test: {enabled: false}
+        sidecar:
+          rules: {enabled: false} # loads alert rules on logs; our alerts come from Prometheus
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: monitoring
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - ServerSideApply=true
+    retry:
+      limit: 5
+      backoff:
+        duration: 15s
+        factor: 2
+        maxDuration: 3m

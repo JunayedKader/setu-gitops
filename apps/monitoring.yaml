@@ -120,6 +120,13 @@ spec:
             datasources:
               alertmanager:
                 enabled: false
+          # Prometheus is added by the chart itself. Loki (apps/loki.yaml) has the logs.
+          additionalDataSources:
+            - name: Loki
+              uid: loki
+              type: loki
+              access: proxy
+              url: http://loki.monitoring.svc:3100
 
         kube-state-metrics:
           nodeSelector: *onMonitoringNode
