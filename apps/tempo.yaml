@@ -1,0 +1,68 @@
+# Tempo: stores traces (chart tempo 3.2.2, Tempo 3.1.2).
+#
+# The problem it solves: the charts show THAT a page is slow and the logs show WHAT happened, but neither shows WHERE the
+# time went. A trace is the story of one request: every step (database, Redis, payment provider, background task) with
+# its own duration.
+#
+# Who sends them: the shop itself. Its tracing code has been there since Phase 11, switched off. The setting
+# OTEL_EXPORTER_OTLP_ENDPOINT in apps/setu-staging.yaml switches it on. If Tempo is down, the shop keeps working and
+# those traces are lost.
+# (Alternative not taken: Jaeger, which we use on the PC. Tempo needs no database and fits in with Loki and Grafana.)
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: tempo
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "2" # with the other monitoring tools, after the shop
+spec:
+  project: default
+  source:
+    repoURL: https://grafana-community.github.io/helm-charts
+    chart: tempo
+    targetRevision: 3.2.2
+    helm:
+      valuesObject:
+        tempo:
+          reportingEnabled: false
+          retention: 72h # like Prometheus and Loki: 3 days
+          resources:
+            requests:
+              cpu: 50m
+              memory: 192Mi
+            limits:
+              memory: 640Mi
+          extraEnv:
+            - name: GOMEMLIMIT # tells Go to clean up before it reaches the limit, instead of being killed at it
+              value: 560MiB
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+        serviceAccount:
+          automountServiceAccountToken: false # Tempo never talks to Kubernetes
+        persistence:
+          enabled: true
+          size: 5Gi
+        nodeSelector: # "run me on the monitoring node"...
+          setu.io/role: monitoring
+        tolerations: # ...and "its keep-out sign doesn't apply to me" (see apps/monitoring.yaml)
+          - key: setu.io/dedicated
+            value: monitoring
+            effect: NoSchedule
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: monitoring
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - ServerSideApply=true
+    retry:
+      limit: 5
+      backoff:
+        duration: 15s
+        factor: 2
+        maxDuration: 3m

@@ -38,6 +38,9 @@ spec:
           # Phase 16: ask Prometheus to visit the web pods. The type it needs comes from apps/prometheus-crds.yaml.
           monitoring:
             enabled: true
+          # Phase 16: send traces to Tempo (apps/tempo.yaml). Needs a Setu version that hides secret links in traces.
+          config:
+            OTEL_EXPORTER_OTLP_ENDPOINT: http://tempo.monitoring.svc:4318
     - repoURL: https://github.com/JunayedKader/setu-gitops.git
       targetRevision: main
       path: envs/staging/sealed
