@@ -803,6 +803,285 @@ data:
       },
       {
        "type": "row",
+       "title": "Autoscaling (web)",
+       "collapsed": false,
+       "panels": [],
+       "id": 22,
+       "gridPos": {
+        "w": 24,
+        "h": 1,
+        "x": 0,
+        "y": 22
+       }
+      },
+      {
+       "type": "timeseries",
+       "title": "Web pods",
+       "description": "What the autoscaler asks for, and the pods that are ready for visitors. Dashed: the most it may start. Ready below wanted for minutes = a pod finds no room (kubectl get pods shows it as Pending).",
+       "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+       },
+       "targets": [
+        {
+         "refId": "A",
+         "expr": "sum(kube_deployment_status_replicas_ready{namespace=\"$namespace\",deployment=\"setu-web\"})",
+         "legendFormat": "ready",
+         "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
+         }
+        },
+        {
+         "refId": "B",
+         "expr": "max(kube_horizontalpodautoscaler_status_desired_replicas{namespace=\"$namespace\",horizontalpodautoscaler=\"setu-web\"})",
+         "legendFormat": "wanted",
+         "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
+         }
+        },
+        {
+         "refId": "C",
+         "expr": "max(kube_horizontalpodautoscaler_spec_max_replicas{namespace=\"$namespace\",horizontalpodautoscaler=\"setu-web\"})",
+         "legendFormat": "maximum",
+         "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
+         }
+        }
+       ],
+       "fieldConfig": {
+        "defaults": {
+         "unit": "short",
+         "min": 0,
+         "custom": {
+          "drawStyle": "line",
+          "lineWidth": 2,
+          "fillOpacity": 0,
+          "showPoints": "never",
+          "axisSoftMin": 0,
+          "spanNulls": false,
+          "lineInterpolation": "stepAfter"
+         },
+         "color": {
+          "mode": "palette-classic"
+         },
+         "thresholds": {
+          "mode": "absolute",
+          "steps": [
+           {
+            "color": "transparent",
+            "value": null
+           }
+          ]
+         },
+         "decimals": 0
+        },
+        "overrides": [
+         {
+          "matcher": {
+           "id": "byName",
+           "options": "ready"
+          },
+          "properties": [
+           {
+            "id": "color",
+            "value": {
+             "mode": "fixed",
+             "fixedColor": "#338ced"
+            }
+           }
+          ]
+         },
+         {
+          "matcher": {
+           "id": "byName",
+           "options": "wanted"
+          },
+          "properties": [
+           {
+            "id": "color",
+            "value": {
+             "mode": "fixed",
+             "fixedColor": "#e76624"
+            }
+           }
+          ]
+         },
+         {
+          "matcher": {
+           "id": "byName",
+           "options": "maximum"
+          },
+          "properties": [
+           {
+            "id": "color",
+            "value": {
+             "mode": "fixed",
+             "fixedColor": "#8e8e8e"
+            }
+           },
+           {
+            "id": "custom.lineStyle",
+            "value": {
+             "fill": "dash",
+             "dash": [
+              6,
+              6
+             ]
+            }
+           },
+           {
+            "id": "custom.lineWidth",
+            "value": 1
+           }
+          ]
+         }
+        ]
+       },
+       "options": {
+        "legend": {
+         "showLegend": true,
+         "displayMode": "list",
+         "placement": "bottom",
+         "calcs": []
+        },
+        "tooltip": {
+         "mode": "multi",
+         "sort": "desc"
+        }
+       },
+       "id": 23,
+       "gridPos": {
+        "w": 12,
+        "h": 8,
+        "x": 0,
+        "y": 23
+       }
+      },
+      {
+       "type": "timeseries",
+       "title": "CPU of the web pods, compared with what they request",
+       "description": "Average over the pods. Above the dashed line (the target) the autoscaler adds a pod; it removes one after 5 quiet minutes.",
+       "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+       },
+       "targets": [
+        {
+         "refId": "A",
+         "expr": "sum(rate(container_cpu_usage_seconds_total{namespace=\"$namespace\",pod=~\"setu-web-.*\",container=\"web\"}[$__rate_interval])) / sum(kube_pod_container_resource_requests{namespace=\"$namespace\",pod=~\"setu-web-.*\",container=\"web\",resource=\"cpu\"})",
+         "legendFormat": "CPU used",
+         "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
+         }
+        },
+        {
+         "refId": "B",
+         "expr": "max(kube_horizontalpodautoscaler_spec_target_metric{namespace=\"$namespace\",horizontalpodautoscaler=\"setu-web\",metric_name=\"cpu\",metric_target_type=\"utilization\"}) / 100",
+         "legendFormat": "target",
+         "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
+         }
+        }
+       ],
+       "fieldConfig": {
+        "defaults": {
+         "unit": "percentunit",
+         "min": 0,
+         "custom": {
+          "drawStyle": "line",
+          "lineWidth": 2,
+          "fillOpacity": 0,
+          "showPoints": "never",
+          "axisSoftMin": 0,
+          "spanNulls": false
+         },
+         "color": {
+          "mode": "palette-classic"
+         },
+         "thresholds": {
+          "mode": "absolute",
+          "steps": [
+           {
+            "color": "transparent",
+            "value": null
+           }
+          ]
+         }
+        },
+        "overrides": [
+         {
+          "matcher": {
+           "id": "byName",
+           "options": "CPU used"
+          },
+          "properties": [
+           {
+            "id": "color",
+            "value": {
+             "mode": "fixed",
+             "fixedColor": "#338ced"
+            }
+           }
+          ]
+         },
+         {
+          "matcher": {
+           "id": "byName",
+           "options": "target"
+          },
+          "properties": [
+           {
+            "id": "color",
+            "value": {
+             "mode": "fixed",
+             "fixedColor": "#8e8e8e"
+            }
+           },
+           {
+            "id": "custom.lineStyle",
+            "value": {
+             "fill": "dash",
+             "dash": [
+              6,
+              6
+             ]
+            }
+           },
+           {
+            "id": "custom.lineWidth",
+            "value": 1
+           }
+          ]
+         }
+        ]
+       },
+       "options": {
+        "legend": {
+         "showLegend": true,
+         "displayMode": "list",
+         "placement": "bottom",
+         "calcs": []
+        },
+        "tooltip": {
+         "mode": "multi",
+         "sort": "desc"
+        }
+       },
+       "id": 24,
+       "gridPos": {
+        "w": 12,
+        "h": 8,
+        "x": 12,
+        "y": 23
+       }
+      },
+      {
+       "type": "row",
        "title": "Orders and payments",
        "collapsed": false,
        "panels": [],
@@ -811,7 +1090,7 @@ data:
         "w": 24,
         "h": 1,
         "x": 0,
-        "y": 22
+        "y": 31
        }
       },
       {
@@ -914,7 +1193,7 @@ data:
         "w": 12,
         "h": 8,
         "x": 0,
-        "y": 23
+        "y": 32
        }
       },
       {
@@ -1032,7 +1311,7 @@ data:
         "w": 12,
         "h": 8,
         "x": 12,
-        "y": 23
+        "y": 32
        }
       },
       {
@@ -1045,7 +1324,7 @@ data:
         "w": 24,
         "h": 1,
         "x": 0,
-        "y": 31
+        "y": 40
        }
       },
       {
@@ -1128,7 +1407,7 @@ data:
         "w": 8,
         "h": 8,
         "x": 0,
-        "y": 32
+        "y": 41
        }
       },
       {
@@ -1258,7 +1537,7 @@ data:
         "w": 8,
         "h": 8,
         "x": 8,
-        "y": 32
+        "y": 41
        }
       },
       {
@@ -1430,7 +1709,7 @@ data:
         "w": 8,
         "h": 8,
         "x": 16,
-        "y": 32
+        "y": 41
        }
       },
       {
@@ -1443,7 +1722,7 @@ data:
         "w": 24,
         "h": 1,
         "x": 0,
-        "y": 40
+        "y": 49
        }
       },
       {
@@ -1541,7 +1820,7 @@ data:
         "w": 12,
         "h": 8,
         "x": 0,
-        "y": 41
+        "y": 50
        }
       },
       {
@@ -1639,7 +1918,7 @@ data:
         "w": 12,
         "h": 8,
         "x": 12,
-        "y": 41
+        "y": 50
        }
       }
      ],
