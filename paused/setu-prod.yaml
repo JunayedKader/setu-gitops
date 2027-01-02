@@ -32,7 +32,7 @@ spec:
             # Same image as staging (copied by promotion, never built for prod). Keep this line's layout: the
             # promote workflow finds it by its indentation.
             tag: 34da1f106d90c808cb8a6d9494ad2ce42ed7b8b0
-          host: prod-13-222-143-63.sslip.io
+          host: prod-34-229-53-133.sslip.io
           secrets:
             create: false # setu-secrets comes from prod's SealedSecret below
           # SLIM PROD (owner decision 2026-12-25: one t3.medium, ~750 MiB free with staging running).
