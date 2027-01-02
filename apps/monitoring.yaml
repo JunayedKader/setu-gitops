@@ -120,13 +120,49 @@ spec:
             datasources:
               alertmanager:
                 enabled: false
-          # Prometheus is added by the chart itself. Loki (apps/loki.yaml) has the logs.
+          # Prometheus is added by the chart itself. Loki (apps/loki.yaml) has the logs, Tempo (apps/tempo.yaml) the traces.
+          # The extra settings are the links between them: log line -> its trace -> the logs and charts of that service.
+          # ($$ is how Grafana wants a plain $ in this file; a single $ would be read as an environment variable.)
           additionalDataSources:
             - name: Loki
               uid: loki
               type: loki
               access: proxy
               url: http://loki.monitoring.svc:3100
+              jsonData:
+                derivedFields: # finds the trace ID in a log line and turns it into a button
+                  - name: trace_id
+                    matcherRegex: '"trace_id": "(\w+)"'
+                    datasourceUid: tempo
+                    url: $${__value.raw}
+                    urlDisplayLabel: Open the trace
+            - name: Tempo
+              uid: tempo
+              type: tempo
+              access: proxy
+              url: http://tempo.monitoring.svc:3200
+              jsonData:
+                tracesToLogsV2: # from a step in a trace to the log lines of the same request
+                  datasourceUid: loki
+                  spanStartTimeShift: -5m
+                  spanEndTimeShift: 5m
+                  tags:
+                    - key: service.name # "setu-web" in the trace...
+                      value: app # ...is the label `app` in Loki
+                  customQuery: true
+                  query: '{$${__tags}} |= "$${__trace.traceId}"'
+                tracesToMetrics: # from a step in a trace to the charts around that moment
+                  datasourceUid: prometheus
+                  spanStartTimeShift: -30m
+                  spanEndTimeShift: 30m
+                  tags:
+                    - key: service.name
+                      value: job
+                  queries:
+                    - name: Requests per second
+                      query: sum(rate(django_http_responses_total_by_status_view_method_total{$$__tags}[5m]))
+                    - name: Response time (95% are faster)
+                      query: histogram_quantile(0.95, sum by (le) (rate(django_http_requests_latency_seconds_by_view_method_bucket{$$__tags}[5m])))
 
         kube-state-metrics:
           nodeSelector: *onMonitoringNode

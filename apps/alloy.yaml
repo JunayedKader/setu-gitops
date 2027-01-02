@@ -171,6 +171,13 @@ spec:
                   selector = "{app=\"setu-worker\"} |= \"celery.redirected\""
                   action   = "drop"
                 }
+                // Some links work like a key (email confirmation, password reset, a guest's order page). The shop hides them in
+                // its own log lines (Setu, config/observability/redact.py). Traefik logs every address too, so hide them
+                // here for all pods: the part in the second brackets becomes ***.
+                stage.replace {
+                  expression = "(?:/accounts/verify/|/accounts/password-reset/[^/\\s]+/|/orders/link/)([^/\\s\"'<>?&\\\\]+)"
+                  replace    = "***"
+                }
                 stage.structured_metadata { // stored WITH the line: you can filter on it, but it makes no pile
                   values = { pod = "" }
                 }
