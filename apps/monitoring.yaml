@@ -6,7 +6,7 @@
 #   Grafana              draws the charts; stores no metrics itself, it asks Prometheus
 #   node-exporter        one pod per server: CPU (steal too), memory, disk, network of the machine
 #   kube-state-metrics   the state of Kubernetes objects: restarts, pods not ready, replicas wanted vs running
-# Alertmanager (sends the alerts) is off until the alerts step of Phase 16.
+#   Alertmanager         collects the alerts that Prometheus finds, groups them, shows them on its page
 #
 # Everything except node-exporter runs on the second server (label setu.io/role=monitoring, taint setu.io/dedicated;
 # Setu: deploy/ansible/roles/k3s_agent). Without that server these pods stay Pending, on purpose: they don't fit next to
@@ -41,6 +41,8 @@ spec:
                 effect: NoSchedule
             scrapeInterval: 30s
             evaluationInterval: 30s
+            # The address in the links on Alertmanager's page. It works while `make prometheus-ui` runs.
+            externalUrl: http://localhost:9090
             # Delete data older than 3 days, or earlier if it grows past 4 GB. The disk is small and the servers are
             # rebuilt often anyway.
             retention: 3d
@@ -180,7 +182,7 @@ spec:
               enabled: false
             darwin:
               enabled: false
-        # On BOTH servers: its default toleration accepts every node.
+        # On EVERY server: its default toleration accepts every node.
         prometheus-node-exporter:
           resources:
             requests:
@@ -216,13 +218,36 @@ spec:
         kubeApiServer:
           enabled: false
 
+        # Prometheus decides WHETHER something is wrong (the rules), Alertmanager decides WHAT HAPPENS then.
+        # Here: one list on its own page (`make alertmanager-ui` in the Setu repo), no messages. To send some, give the
+        # receiver a slack_configs, email_configs or webhook_configs block; the token goes into a SealedSecret.
         alertmanager:
-          enabled: false
+          config:
+            route:
+              # One entry per problem, not one per pod: 4 crashing web pods = 1 group with 4 alerts.
+              group_by: [namespace, alertname]
+              group_wait: 30s # wait a moment, so alerts with the same cause arrive together
+              group_interval: 5m
+              repeat_interval: 12h
+              receiver: page
+              routes: [] # replaces the chart's route to a receiver we don't have
+            receivers:
+              - name: page # no way to send = it is only shown
+            # The chart's inhibit_rules stay: a critical alert hides the warnings about the same thing.
+          alertmanagerSpec:
+            nodeSelector: *onMonitoringNode
+            tolerations: *allowMonitoringNode
+            externalUrl: http://localhost:9093
+            resources:
+              requests:
+                cpu: 10m
+                memory: 32Mi
+              limits:
+                memory: 128Mi
 
         # The ready-made rules, minus those about parts that are switched off above.
         defaultRules:
           rules:
-            alertmanager: false
             etcd: false
             kubeApiserverAvailability: false
             kubeApiserverBurnrate: false

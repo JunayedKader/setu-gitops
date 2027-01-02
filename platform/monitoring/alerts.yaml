@@ -1,0 +1,71 @@
+# Alerts about the platform (Phase 16): certificates and Argo CD. The shop's own rules are in its chart (Setu:
+# deploy/helm/setu/templates/alerts.yaml); the standard ones (pods, servers, disks) come with apps/monitoring.yaml.
+#
+# A PodMonitor tells Prometheus which pods to visit, like a ServiceMonitor but without a Service in between: these two
+# programs offer their numbers on a port that has no Service.
+#
+# Sync wave 3: last in this folder. On a new cluster these types don't exist for the first seconds (they come from
+# apps/prometheus-crds.yaml), and the certificates must not wait for that.
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: cert-manager
+  namespace: monitoring
+  annotations:
+    argocd.argoproj.io/sync-wave: "3"
+spec:
+  namespaceSelector:
+    matchNames: [cert-manager]
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: cert-manager
+      app.kubernetes.io/component: controller
+  podMetricsEndpoints:
+    - port: http-metrics
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: argocd
+  namespace: monitoring
+  annotations:
+    argocd.argoproj.io/sync-wave: "3"
+spec:
+  namespaceSelector:
+    matchNames: [argocd]
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: argocd-application-controller
+  podMetricsEndpoints:
+    - port: metrics
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: platform
+  namespace: monitoring
+  annotations:
+    argocd.argoproj.io/sync-wave: "3"
+spec:
+  groups:
+    - name: platform
+      rules:
+        # cert-manager renews 30 days before the end. Fewer than 21 left = it has been failing for more than a week.
+        - alert: CertificateExpiresSoon
+          expr: min by (name) (certmanager_certificate_expiration_timestamp_seconds) - time() < 21 * 86400
+          for: 1h
+          labels:
+            severity: warning
+          annotations:
+            summary: Certificate {{ $labels.name }} expires soon
+            description: '{{ $value | humanizeDuration }} left, and cert-manager has not renewed it.'
+
+        # 15 minutes: a normal deploy is "OutOfSync" and "Progressing" for a few minutes too.
+        - alert: ArgoAppNotInStep
+          expr: max by (name, sync_status, health_status) (argocd_app_info{sync_status!="Synced"} or argocd_app_info{health_status!="Healthy"}) > 0
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            summary: Argo CD app {{ $labels.name }} is not in step with Git
+            description: 'Sync: {{ $labels.sync_status }}, health: {{ $labels.health_status }}, for 15 minutes.'
